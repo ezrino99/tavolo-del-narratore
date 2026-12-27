@@ -112,7 +112,7 @@ function moved(c, area) {
   const x = secrets(), p = c.pos;
   if (area.inner) {
     const trap = `${area.id}:${p.x}:${p.y}`;
-    if (!x.traps[trap] && p.x > 1 && p.x < 9 && p.y < area.h - 2 && seeded('t' + trap + x.salt)(100) < 6) {
+    if (area.dungeon && !x.traps[trap] && p.y < area.h - 2 && seeded('t' + trap + x.salt)(100) < 6) {
       x.traps[trap] = true;
       if (Dice.roll1(20) + statMod(c, 1) >= 13) put({ id: 'trapfx', kind: 'fx', type: 'flash', text: `${c.name} schiva una trappola!`, n: Date.now() });
       else { const d = Dice.roll('1d6').total; c.hp = Math.max(0, c.hp - d); put({ id: 'trapfx', kind: 'fx', type: 'slash', text: `Trappola! ${c.name} perde ${d} PF`, n: Date.now() }); chronicle(`${c.name} scatta una trappola`); }

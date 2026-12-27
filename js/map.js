@@ -7,7 +7,7 @@ const startOf = (m, c) => {
   const i = state.chars.indexOf(c), p = m.places[0];
   return { x: p.x + [0, 1, -1, 0][i % 4], y: p.y + [0, 0, 0, 1][i % 4] };
 };
-const posOf = (m, c) => (c.pos?.map === m.id ? { x: c.pos.x, y: c.pos.y } : startOf(m, c));
+let posOf = (m, c) => (c.pos?.map === m.id ? { x: c.pos.x, y: c.pos.y } : startOf(m, c));
 const HERO_COLORS = [['#d9483b', '#7a4a2b'], ['#4d7bd9', '#f2c14e'], ['#4fae5a', '#14101a'], ['#9b6fe0', '#f4f0e6']];
 const heroes = HERO_COLORS.map(([body, hair]) => spriteCanvas(SPRITES.hero, 1, { T: body, H: hair }));
 
@@ -167,9 +167,10 @@ function drawMap(time) {
   const canvas = document.getElementById('map'), m = currentMap();
   if (!canvas || !m) return;
   const g = canvas.getContext('2d'), frame = Math.floor(time / 220);
+  if (typeof areaNow !== 'undefined') areaNow = m.inner ? m : null;
+  if (canvas.width !== m.w * T || canvas.height !== m.h * T) { canvas.width = m.w * T; canvas.height = m.h * T; }
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) drawTile(g, m.tiles[y * m.w + x], x, y, frame);
   if (!m.inner) m.places.forEach(p => drawPlace(g, p));
-  else { g.fillStyle = '#d9483b'; g.fillRect(m.places[0].x * T + 2, m.places[0].y * T + 11, 12, 4); }
 
   let fog = null;
   if (m.fog && !(typeof painting !== 'undefined' && painting)) {
@@ -187,7 +188,7 @@ function drawMap(time) {
   const seen = p => !fog || Net.role === 'host' || fog[p.y * m.w + p.x];
 
   g.font = '14px VT323, monospace'; g.textAlign = 'center';
-  for (const p of m.places.filter(seen)) {
+  for (const p of m.inner ? [] : m.places.filter(seen)) {
     const w = g.measureText(p.name).width + 8, x = Math.max(w / 2, Math.min(m.w * T - w / 2, p.x * T + 8));
     g.fillStyle = '#14101ad0'; g.fillRect(x - w / 2, p.y * T + 17, w, 13);
     g.fillStyle = '#ffe9b0'; g.fillText(p.name, x, p.y * T + 27);
@@ -214,7 +215,7 @@ function drawMap(time) {
   if (c && where) {
     follow(canvas, m, c);
     const p = posOf(m, c), here = m.places.find(q => Math.abs(q.x - p.x) <= 1 && Math.abs(q.y - p.y) <= 1);
-    const text = here ? `${c.name || 'Senza nome'} è a: ${here.name}` : `${c.name || 'Senza nome'} è in viaggio…`;
+    const text = m.inner ? `${c.name || 'Senza nome'} è in: ${m.title}` : here ? `${c.name || 'Senza nome'} è a: ${here.name}` : `${c.name || 'Senza nome'} è in viaggio…`;
     if (where.textContent !== text) where.textContent = text;
   }
 }
