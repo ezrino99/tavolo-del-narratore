@@ -329,7 +329,7 @@ const ADVENTURES = {
     culprit: 1,
     quest: ['Il maestro scomparso', ['Raccogliere tre indizi', 'Smontare un alibi', 'Nominare il colpevole'], 150, 80],
     letters: [['Messaggio nel fodero', 'La merce parte dal molo tre', 'numeri', 'warehouse'], ['Nota in albergo', 'Non fidarti di chi ti versa da bere', 'cesare', 'hotel']],
-    puzzles: [['cassaforte', 'La cassaforte della villa', 'Quattro cifre. La data del primo concerto, forse.', 60]],
+    puzzles: [['cassaforte', 'La cassaforte della villa', 'Quattro cifre. Ogni tentativo dice quante sono al posto giusto.', 60]],
     cards: [['Bicchiere pieno', 'indizio', 'Sul tavolo del camerino', 'Tracce di sonnifero.'], ['Biglietto del teatro', 'indizio', 'Mai strappato', 'Impronte di Livia Orsini.']],
     monsters: [['L\'uomo col cappotto grigio', 24, 13, 5, '1d8+3', 100]]
   }
