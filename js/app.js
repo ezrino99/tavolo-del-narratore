@@ -1,4 +1,6 @@
-const KEY = 'tavolo-narratore-v1';
+const campaign = String(localStorage.getItem('tavolo-campagna') || '').replace(/\W/g, '');
+const KEY = 'tavolo-narratore-v1' + (campaign ? '-' + campaign : '');
+const VIEWS = {}; // pagine aggiunte dagli altri moduli
 const MAX_PARTY = 4; // 3 giocatori più un eventuale narratore
 const $ = s => document.querySelector(s);
 const main = $('#main');
@@ -7,7 +9,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const mod = v => Math.floor((v - 10) / 2);
 const sign = n => (n >= 0 ? '+' : '') + n;
 
-const blankState = () => ({ chars: [], log: [], journal: { notes: [], clues: [], maps: [] }, active: null });
+const blankState = () => ({ chars: [], log: [], journal: { notes: [], clues: [], maps: [], ents: [] }, active: null });
 let state = blankState();
 let view = 'party';
 let draft = null; // personaggio in modifica
@@ -61,6 +63,7 @@ function cleanChar(c) {
   out.effects = list(c.effects).map(e => ({ name: str(e.name), type: str(e.type), value: str(e.value), scope: str(e.scope), uses: num(e.uses) || null }));
   if (c.pos) out.pos = { map: cleanId(c.pos.map), x: Math.round(num(c.pos.x)), y: Math.round(num(c.pos.y)) };
   if (c.seen) out.seen = str(c.seen);
+  for (const k of EXTRA) if (c[k] !== undefined) out[k] = cleanAny(c[k]);
   return out;
 }
 const cleanRoll = r => ({
@@ -69,8 +72,19 @@ const cleanRoll = r => ({
   applied: list(r.applied).map(str),
   dice: list(r.dice).map(d => ({ sides: num(d.sides), value: num(d.value), dropped: !!d.dropped, extra: !!d.extra, rerolled: !!d.rerolled, raised: num(d.raised) }))
 });
+// Pulizia generica: tipi semplici, chiavi innocue, lunghezze limitate.
+function cleanAny(v, depth = 0) {
+  if (typeof v === 'string') return v.slice(0, 4000);
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (typeof v === 'boolean') return v;
+  if (depth > 5 || v === null || typeof v !== 'object') return null;
+  if (Array.isArray(v)) return v.slice(0, 500).map(x => cleanAny(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).filter(([k]) => /^[\w:]{1,60}$/.test(k) && k !== '__proto__').map(([k, x]) => [k, cleanAny(x, depth + 1)]));
+}
+const EXTRA = ['items', 'coins', 'xp', 'level', 'trophies', 'slots', 'pet', 'look_', 'inside', 'outside', 'intent', 'vote'];
 const cleaners = {
   chars: cleanChar, log: cleanRoll,
+  ents: e => ({ ...cleanAny(e), id: cleanId(e.id), kind: cleanId(e.kind) }),
   notes: n => ({ id: cleanId(n.id), who: str(n.who), text: str(n.text) }),
   clues: c => ({ id: cleanId(c.id), text: str(c.text), done: !!c.done }),
   maps: m => {
@@ -89,7 +103,7 @@ function clean(data) {
   return {
     chars: list(data.chars).map(cleanChar),
     log: list(data.log).slice(0, 50).map(cleanRoll),
-    journal: { notes: notes.map(cleaners.notes), clues: list(j.clues).map(cleaners.clues), maps: list(j.maps).slice(0, 1).map(cleaners.maps) },
+    journal: { notes: notes.map(cleaners.notes), clues: list(j.clues).map(cleaners.clues), maps: list(j.maps).slice(0, 1).map(cleaners.maps), ents: (Array.isArray(j.ents) ? j.ents : []).slice(0, 500).map(cleaners.ents) },
     active: data.active ? cleanId(data.active) : null
   };
 }
@@ -100,7 +114,10 @@ function renderKeep() {
   const typed = [...main.querySelectorAll('input[id], select[id], textarea[id]')].map(e => [e.id, e.value]);
   const focus = document.activeElement?.id;
   render();
-  for (const [id, v] of typed) { const e = document.getElementById(id); if (e) e.value = v; }
+  for (const [id, v] of typed) {
+    const e = document.getElementById(id);
+    if (e && (e.tagName !== 'SELECT' || [...e.options].some(o => o.value === v))) e.value = v;
+  }
   if (focus) document.getElementById(focus)?.focus();
 }
 
@@ -132,6 +149,11 @@ function onData(msg, conn) {
       save(); return renderKeep();
     }
     if (msg?.t === 'seat' && Net.role === 'host') { conn.seat = list(msg.chars).map(cleanId); return; }
+    if (msg?.t === 'reply' && Net.role === 'host') {
+      secrets().replies.unshift({ who: str(msg.who).slice(0, 60), text: str(msg.text).slice(0, 500) });
+      secrets().replies.length = Math.min(secrets().replies.length, 30);
+      saveGm(); playFx('trophy', 'Un giocatore ti ha risposto'); return renderKeep();
+    }
     if (msg?.t === 'whisper' && Net.role === 'guest') {
       whispers.unshift({ who: 'Narratore', text: str(msg.text) });
       beep(880, 0, 0.3);
@@ -222,7 +244,7 @@ function render() {
   if (view !== 'gm') gmOpenReset();
   const shown = draft || activeChar();
   document.body.dataset.genre = shown?.genre || 'fantasy';
-  main.innerHTML = draft ? editorView() : view === 'party' ? partyView() : view === 'table' ? tableView() : view === 'room' ? roomView() : view === 'gm' ? gmView() : view === 'map' ? mapView() : journalView();
+  main.innerHTML = draft ? editorView() : VIEWS[view] ? VIEWS[view]() : view === 'party' ? partyView() : view === 'table' ? tableView() : view === 'room' ? roomView() : view === 'gm' ? gmView() : view === 'map' ? mapView() : journalView();
 }
 
 function partyView() {
@@ -395,7 +417,7 @@ function animate(r) {
 function doRoll(expr, label, scope = null) {
   const c = activeChar();
   const isCheck = scope !== null;
-  const used = c.effects.filter(e => isCheck && (!e.scope || scope.includes(e.scope)));
+  const used = [...c.effects.filter(e => isCheck && (!e.scope || scope.includes(e.scope))), ...(isCheck ? envEffects(scope) : [])];
   const r = Dice.roll(expr, used);
   if (!r) return alert('Scrivi il tiro così: 1d20+3 oppure 2d6'), false;
   used.forEach(e => { if (e.uses) e.uses--; });
@@ -419,7 +441,7 @@ const actions = {
     draft.hpMax = Math.max(1, Number(draft.hpMax) || 1);
     const i = state.chars.findIndex(c => c.id === draft.id);
     if (i < 0) { draft.hp = draft.hpMax; state.chars.push(draft); }
-    else { draft.hp = Math.min(draft.hp, draft.hpMax); const { pos, seen } = state.chars[i]; state.chars[i] = { ...draft, ...(pos && { pos }), ...(seen && { seen }) }; }
+    else { draft.hp = Math.min(draft.hp, draft.hpMax); const old = state.chars[i]; state.chars[i] = { ...draft, ...Object.fromEntries(['pos', 'seen', ...EXTRA].filter(k => old[k] !== undefined).map(k => [k, old[k]])) }; }
     state.active = draft.id; draft = null;
   },
   rollstats: () => draft.stats.forEach(s => {

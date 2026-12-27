@@ -1,7 +1,7 @@
 // Stanza online: il dispositivo del narratore tiene lo stato, gli altri si
 // collegano direttamente (WebRTC). PeerJS serve solo a farli incontrare.
 (function (root) {
-  const LISTS = ['chars', 'log', 'notes', 'clues', 'maps'];
+  const LISTS = ['chars', 'log', 'notes', 'clues', 'maps', 'ents'];
   const listOf = (s, name) => (name === 'chars' || name === 'log' ? s[name] : s.journal[name]);
   const setList = (s, name, v) => { if (name === 'chars' || name === 'log') s[name] = v; else s.journal[name] = v; };
 

@@ -1,7 +1,7 @@
 // Scheda "Mappa": disegno, movimento delle pedine e nebbia.
 const T = 16;
 const SIGHT = 5;
-const currentMap = () => state.journal.maps[0];
+const currentMap = c => (typeof areaOf === 'function' ? areaOf(c ?? hero()) : null);
 const myChars = () => (Net.role === 'guest' ? state.chars.filter(c => mine.has(c.id)) : state.chars);
 const startOf = (m, c) => {
   const i = state.chars.indexOf(c), p = m.places[0];
@@ -58,11 +58,11 @@ function reveal(m, c, p) {
 }
 
 function stepTo(c, p) {
-  const m = currentMap();
+  const m = currentMap(c);
   if (!m || MapGen.BLOCKED.includes(m.tiles[p.y * m.w + p.x] || 'w') || p.x < 0 || p.x >= m.w) return false;
-  reveal(m, c, posOf(m, c));
+  if (!m.inner) reveal(m, c, posOf(m, c));
   c.pos = { map: m.id, ...p };
-  reveal(m, c, p);
+  if (!m.inner) reveal(m, c, p);
   save();
   if (m.places.some(q => q.x === p.x && q.y === p.y)) [523, 784].forEach((f, i) => beep(f, i * 0.09, 0.15));
   else beep(90, 0, 0.03);
@@ -76,8 +76,8 @@ function walk(target) {
   const id = c.id;
   const steps = MapGen.path(m, posOf(m, c), target);
   walking = setInterval(() => {
-    const hero = state.chars.find(x => x.id === id), next = steps.shift();
-    if (!next || !hero || currentMap()?.id !== m.id || !stepTo(hero, next)) stopWalk();
+    const who = state.chars.find(x => x.id === id), next = steps.shift();
+    if (!next || !who || currentMap(who)?.id !== m.id || !stepTo(who, next)) stopWalk();
   }, 110);
 }
 
@@ -118,6 +118,11 @@ function drawTile(g, t, x, y, frame) {
   if (t === 'p') { r(2, 9, 7, 3, '#35503f'); r(11, 3, 1, 5, '#9db56a'); r(13, 5, 1, 4, '#9db56a'); }
   if (t === 'b') { for (let i = 1; i < T; i += 4) r(0, i, T, 1, '#4f3019'); r(0, 0, 2, T, '#c08a52'); r(14, 0, 2, T, '#c08a52'); }
   if (t === 'c') { r(1, 1, 14, 14, '#394152'); for (let i = 0; i < 4; i++) r(3 + (i % 2) * 7, 3 + (i > 1) * 6, 3, 3, noise(x, y, i + 3) > 8 ? '#f2c14e' : '#1b2029'); }
+  if (t === 'o') { r(0, 0, T, T, '#8a6a48'); r(0, 0, T, 1, '#6b5036'); r(noise(x, y, 2), 0, 1, T, '#6b503655'); }
+  if (t === 'x') { r(0, 0, T, T, '#4b4652'); r(0, 7, T, 1, '#2c2833'); r(y % 2 ? 4 : 11, 0, 1, 7, '#2c2833'); r(y % 2 ? 11 : 4, 8, 1, 8, '#2c2833'); }
+  if (t === 'D') { r(0, 0, T, T, '#8a6a48'); r(3, 0, 10, T, '#5b3a1e'); r(10, 8, 2, 2, '#f2c14e'); }
+  if (t === 'u') { r(0, 0, T, T, '#8a6a48'); r(2, 4, 12, 9, '#5b3a1e'); r(2, 4, 12, 3, '#a9762a'); }
+  if (t === 'h') { r(0, 0, T, T, '#8a6a48'); r(2, 5, 12, 9, '#7a4a2b'); r(2, 5, 12, 3, '#c9872f'); r(7, 8, 2, 3, '#f2c14e'); }
   if (t === 'k' && noise(x, y, 9) > 9) r(7, 6, 2, 4, '#d9d9a0');
 }
 
@@ -163,7 +168,8 @@ function drawMap(time) {
   if (!canvas || !m) return;
   const g = canvas.getContext('2d'), frame = Math.floor(time / 220);
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) drawTile(g, m.tiles[y * m.w + x], x, y, frame);
-  m.places.forEach(p => drawPlace(g, p));
+  if (!m.inner) m.places.forEach(p => drawPlace(g, p));
+  else { g.fillStyle = '#d9483b'; g.fillRect(m.places[0].x * T + 2, m.places[0].y * T + 11, 12, 4); }
 
   let fog = null;
   if (m.fog) {
@@ -188,6 +194,7 @@ function drawMap(time) {
   }
 
   state.chars.forEach((c, i) => {
+    if (currentMap(c)?.id !== m.id) return;
     const p = posOf(m, c), key = m.id + c.id;
     const s = shown.get(key) || { ...p };
     s.x += (p.x - s.x) * 0.25; s.y += (p.y - s.y) * 0.25;
@@ -195,10 +202,13 @@ function drawMap(time) {
     const bob = Math.abs(p.x - s.x) + Math.abs(p.y - s.y) > 0.05 ? frame % 2 : 0;
     g.fillStyle = '#0006'; g.fillRect(s.x * T + 3, s.y * T + 13, 10, 3);
     g.drawImage(heroes[i % 4], s.x * T + 2, s.y * T + 2 - bob);
+    if (c.pet && SPRITES[c.pet]) g.drawImage(spriteCanvas(SPRITES[c.pet][frame % 2], 1), s.x * T - 9 + (p.x - s.x) * -10, s.y * T + 5 + (p.y - s.y) * -10);
     if (c.id === activeChar()?.id) { g.fillStyle = '#ffe9b0'; const a = s.y * T - 5 + (frame % 4 > 1); g.fillRect(s.x * T + 5, a, 6, 2); g.fillRect(s.x * T + 7, a + 2, 2, 2); }
   });
 
-  const c = activeChar(), where = document.getElementById('where');
+  for (const n of ents('npc')) if (n.pos?.map === m.id && (!fog || Net.role === 'host' || fog[n.pos.y * m.w + n.pos.x])) g.drawImage(face(n.look || {}), n.pos.x * T, n.pos.y * T - 2);
+
+  const c = hero(), where = document.getElementById('where');
   if (c && where) {
     follow(canvas, m, c);
     const p = posOf(m, c), here = m.places.find(q => Math.abs(q.x - p.x) <= 1 && Math.abs(q.y - p.y) <= 1);

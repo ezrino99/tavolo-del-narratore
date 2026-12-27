@@ -2,7 +2,7 @@
 // artificiale: riconosce luoghi, direzioni e quantità. Lo stesso seme dà la stessa mappa.
 (function (root) {
   const W = 40, H = 28;
-  const BLOCKED = 'mwlc'; // montagna, acqua, lava, edificio
+  const BLOCKED = 'mwlcxDhu'; // montagna, acqua, lava, edificio, muri e mobili
 
   const AREAS = [
     ['f', /forest|bosc|selva|giungla/, 5], ['m', /montagn|monti|\bmonte|catena|colline/, 4],
