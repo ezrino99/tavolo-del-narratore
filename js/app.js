@@ -34,7 +34,8 @@ function save() {
     if (ops.length) { Net.send({ t: 'ops', ops }); shadow = Sync.snapshot(state); }
   }
 }
-const activeChar = () => state.chars.find(c => c.id === state.active) || state.chars[0];
+const ownChars = () => (Net.role === 'guest' ? state.chars.filter(c => mine.has(c.id)) : state.chars);
+const activeChar = () => ownChars().find(c => c.id === state.active) || ownChars()[0];
 const genreOf = c => GENRES[c?.genre] || GENRES.fantasy;
 
 function newChar(genre = 'fantasy') {
@@ -111,6 +112,7 @@ function clean(data) {
 /* ---------- Stanza ---------- */
 // Ridisegna senza perdere quello che si sta scrivendo (arrivano modifiche altrui).
 function renderKeep() {
+  if (typeof dragging !== 'undefined' && dragging) return;
   const typed = [...main.querySelectorAll('input[id], select[id], textarea[id]')].map(e => [e.id, e.value]);
   const focus = document.activeElement?.id;
   render();
@@ -126,6 +128,7 @@ function restore() {
   if (!personal) return;
   state = clean(JSON.parse(localStorage.getItem(KEY)) || personal);
   personal = null;
+  if (typeof booted !== 'undefined') booted = false;
 }
 
 const devices = () => (Net.conns.length ? `${Net.conns.length + 1} dispositivi collegati` : '1 dispositivo collegato');
@@ -145,7 +148,8 @@ function onData(msg, conn) {
       state = { ...clean(msg.state), active: own[0]?.id || null };
       shadow = Sync.snapshot(state);
       // porto al tavolo i miei personaggi che il narratore non ha ancora
-      for (const c of own) if (!state.chars.some(x => x.id === c.id) && state.chars.length < MAX_PARTY) state.chars.push(structuredClone(c));
+      for (const c of own) if (!state.chars.some(x => x.id === c.id) && state.chars.length < MAX_PARTY) { const copy = structuredClone(c); delete copy.intent; delete copy.vote; state.chars.push(copy); }
+      booted = false; // quello che è già successo non va rianimato
       save(); return renderKeep();
     }
     if (msg?.t === 'seat' && Net.role === 'host') { conn.seat = list(msg.chars).map(cleanId); return; }
@@ -171,16 +175,20 @@ function onData(msg, conn) {
     for (const op of list(msg.ops)) {
       if (!Sync.LISTS.includes(op.list)) continue;
       const id = cleanId(op.id);
-      const item = op.item ? { ...cleaners[op.list](op.item), id } : null;
       const items = op.list === 'chars' || op.list === 'log' ? state[op.list] : state.journal[op.list];
-      const known = items.some(x => x.id === id);
+      const before = items.find(x => x.id === id);
+      const known = !!before;
+      const partial = !!op.partial && op.list === 'chars';
+      if (partial && !before) continue; // modifica a un personaggio che non c'è più
+      const item = op.item ? { ...cleaners[op.list](partial ? { ...before, ...op.item } : op.item), id } : null;
       if (Net.role === 'host' && op.list === 'chars' && item && !known && state.chars.length >= MAX_PARTY) {
         conn.send({ t: 'ops', ops: [{ list: 'chars', id, item: null }] });
         continue;
       }
       if (op.list === 'log' && item && !known) fresh = item;
       Sync.applyOp(state, { list: op.list, id, item });
-      ops.push({ list: op.list, id, item });
+      // agli altri si inoltrano gli stessi campi ricevuti, già ripuliti
+      ops.push(partial ? { list: op.list, id, partial, item: Object.fromEntries(Object.keys(op.item).filter(k => k in item).map(k => [k, item[k]])) } : { list: op.list, id, item });
     }
     shadow = Sync.snapshot(state);
     if (Net.role === 'host') Net.send({ t: 'ops', ops }, conn);
@@ -252,11 +260,11 @@ function partyView() {
     <div class="panel">
       <h2>${esc(c.name || 'Senza nome')}</h2>
       <div class="muted">${esc([c.race, c.cls].filter(Boolean).join(' · '))}<br>${esc(genreOf(c).label)} · PF ${c.hp}/${c.hpMax}</div>
-      <div class="row" style="margin-top:10px">
+      ${ownChars().includes(c) ? `<div class="row" style="margin-top:10px">
         <button class="primary" data-act="play" data-id="${c.id}">Gioca</button>
         <button data-act="edit" data-id="${c.id}">Modifica</button>
         <button data-act="delete" data-id="${c.id}">Elimina</button>
-      </div>
+      </div>` : '<p class="muted">Di un altro giocatore.</p>'}
     </div>`).join('');
   const create = Object.entries(GENRES).map(([k, g]) => `<button data-act="new" data-genre="${k}">+ ${g.label}</button>`).join('');
   return `
@@ -330,7 +338,7 @@ function editorView() {
 function tableView() {
   const c = activeChar();
   if (!c) return '<p class="muted">Crea prima un personaggio.</p>';
-  const tabs = state.chars.map(x => `<button class="${x.id === c.id ? 'on' : ''}" data-act="select" data-id="${x.id}">${esc(x.name || 'Senza nome')}</button>`).join('');
+  const tabs = ownChars().map(x => `<button class="${x.id === c.id ? 'on' : ''}" data-act="select" data-id="${x.id}">${esc(x.name || 'Senza nome')}</button>`).join('');
   return `<div class="row">${tabs}</div>${typeof whisperPanel === 'function' ? whisperPanel() : ''}
   <div class="table">
     <div>

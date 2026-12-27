@@ -17,7 +17,13 @@
       const now = new Set();
       for (const item of listOf(s, list)) {
         now.add(item.id);
-        if (shadow[list].get(item.id) !== JSON.stringify(item)) ops.push({ list, id: item.id, item });
+        const before = shadow[list].get(item.id);
+        if (before === JSON.stringify(item)) continue;
+        if (list === 'chars' && before) {
+          const old = JSON.parse(before);
+          const changed = Object.entries(item).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(old[k]));
+          ops.push({ list, id: item.id, item: Object.fromEntries(changed), partial: true });
+        } else ops.push({ list, id: item.id, item });
       }
       for (const id of shadow[list].keys()) if (!now.has(id)) ops.push({ list, id, item: null });
     }
