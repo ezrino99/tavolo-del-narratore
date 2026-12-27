@@ -27,6 +27,7 @@ function save() {
     }
     localStorage.setItem(KEY, JSON.stringify(personal));
   } else localStorage.setItem(KEY, JSON.stringify(state));
+  if (Net.role === 'guest') Net.send({ t: 'seat', chars: [...mine] });
   if (Net.role) {
     const ops = Sync.diff(shadow, state);
     if (ops.length) { Net.send({ t: 'ops', ops }); shadow = Sync.snapshot(state); }
@@ -122,6 +123,18 @@ function onData(msg, conn) {
       for (const c of own) if (!state.chars.some(x => x.id === c.id) && state.chars.length < MAX_PARTY) state.chars.push(structuredClone(c));
       save(); return renderKeep();
     }
+    if (msg?.t === 'seat' && Net.role === 'host') { conn.seat = list(msg.chars).map(cleanId); return; }
+    if (msg?.t === 'whisper' && Net.role === 'guest') {
+      whispers.unshift({ who: 'Narratore', text: str(msg.text) });
+      beep(880, 0, 0.3);
+      // avviso senza cambiare pagina: chi sta compilando una scheda non perde nulla
+      const stage = $('#stage');
+      stage.className = 'show';
+      stage.innerHTML = '<div class="big"><div>✉<small>Messaggio del narratore nel Tavolo</small></div></div>';
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => stage.className = '', 2500);
+      return renderKeep();
+    }
     if (msg?.t !== 'ops') return;
     let fresh = null;
     const ops = [];
@@ -164,6 +177,7 @@ async function openRoom(role, code) {
 
 function leaveRoom() {
   Net.close();
+  whispers.length = 0;
   restore();
   $('#badge').textContent = '';
 }
@@ -190,11 +204,17 @@ function roomView() {
 }
 
 /* ---------- Viste ---------- */
+// gm.js si carica dopo: al primo disegno lo schermo del narratore non esiste ancora
+const gmOpenReset = () => { try { gmOpen = false; } catch { /* non ancora caricato */ } };
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+  const guest = Net.role === 'guest';
+  $('nav [data-view=gm]').hidden = guest;
+  if (guest && view === 'gm') view = 'table';
+  if (view !== 'gm') gmOpenReset();
   const shown = draft || activeChar();
   document.body.dataset.genre = shown?.genre || 'fantasy';
-  main.innerHTML = draft ? editorView() : view === 'party' ? partyView() : view === 'table' ? tableView() : view === 'room' ? roomView() : journalView();
+  main.innerHTML = draft ? editorView() : view === 'party' ? partyView() : view === 'table' ? tableView() : view === 'room' ? roomView() : view === 'gm' ? gmView() : journalView();
 }
 
 function partyView() {
@@ -281,7 +301,7 @@ function tableView() {
   const c = activeChar();
   if (!c) return '<p class="muted">Crea prima un personaggio.</p>';
   const tabs = state.chars.map(x => `<button class="${x.id === c.id ? 'on' : ''}" data-act="select" data-id="${x.id}">${esc(x.name || 'Senza nome')}</button>`).join('');
-  return `<div class="row">${tabs}</div>
+  return `<div class="row">${tabs}</div>${typeof whisperPanel === 'function' ? whisperPanel() : ''}
   <div class="table">
     <div>
       <div class="panel"><h2>${esc(c.name || 'Senza nome')}</h2>
@@ -443,7 +463,7 @@ const actions = {
   delclue: el => { state.journal.clues = state.journal.clues.filter(c => c.id !== el.dataset.id); },
   export: () => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...state, gm }, null, 2)], { type: 'application/json' }));
     a.download = 'campagna.json'; a.click(); URL.revokeObjectURL(a.href);
   }
 };
@@ -475,9 +495,11 @@ document.addEventListener('change', async e => {
   if (d.change === 'import') {
     try {
       if (Net.role) return alert('Esci dalla stanza prima di importare.');
-      const data = clean(JSON.parse(await e.target.files[0].text()));
+      const raw = JSON.parse(await e.target.files[0].text());
+      const data = clean(raw);
       if (!confirm('Sostituire il salvataggio attuale con quello importato?')) return;
       state = data;
+      if (raw.gm) { gm = cleanGm(raw.gm); saveGm(); }
       save(); render();
     } catch { alert('File non valido.'); }
   }
