@@ -11,6 +11,7 @@ const CREATURES = {
 function cleanGm(g) {
   return {
     notes: str(g?.notes),
+    mapText: str(g?.mapText),
     npcs: list(g?.npcs).map(n => ({ id: cleanId(n.id), name: str(n.name), hp: num(n.hp), hpMax: Math.max(1, num(n.hpMax, 1)), atk: num(n.atk), damage: str(n.damage), info: str(n.info) })),
     log: list(g?.log).slice(0, 30).map(cleanRoll)
   };

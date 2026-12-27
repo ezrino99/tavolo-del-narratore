@@ -7,9 +7,8 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const mod = v => Math.floor((v - 10) / 2);
 const sign = n => (n >= 0 ? '+' : '') + n;
 
-const blankState = () => ({ chars: [], log: [], journal: { notes: [], clues: [] }, active: null });
+const blankState = () => ({ chars: [], log: [], journal: { notes: [], clues: [], maps: [] }, active: null });
 let state = blankState();
-try { state = clean(JSON.parse(localStorage.getItem(KEY))); } catch { /* nessun salvataggio, o illeggibile */ }
 let view = 'party';
 let draft = null; // personaggio in modifica
 
@@ -60,6 +59,8 @@ function cleanChar(c) {
   out.skills = list(c.skills).map(s => ({ name: str(s.name), stat: str(s.stat) }));
   out.weapons = list(c.weapons).map(w => ({ name: str(w.name), damage: str(w.damage) }));
   out.effects = list(c.effects).map(e => ({ name: str(e.name), type: str(e.type), value: str(e.value), scope: str(e.scope), uses: num(e.uses) || null }));
+  if (c.pos) out.pos = { map: cleanId(c.pos.map), x: Math.round(num(c.pos.x)), y: Math.round(num(c.pos.y)) };
+  if (c.seen) out.seen = str(c.seen);
   return out;
 }
 const cleanRoll = r => ({
@@ -71,7 +72,14 @@ const cleanRoll = r => ({
 const cleaners = {
   chars: cleanChar, log: cleanRoll,
   notes: n => ({ id: cleanId(n.id), who: str(n.who), text: str(n.text) }),
-  clues: c => ({ id: cleanId(c.id), text: str(c.text), done: !!c.done })
+  clues: c => ({ id: cleanId(c.id), text: str(c.text), done: !!c.done }),
+  maps: m => {
+    const w = Math.min(60, Math.max(8, num(m.w, 40))), h = Math.min(60, Math.max(8, num(m.h, 28)));
+    const at = (v, max) => Math.min(max - 1, Math.max(0, Math.round(num(v))));
+    const places = list(m.places).slice(0, 20).map(p => ({ kind: str(p.kind), name: str(p.name).slice(0, 40), x: at(p.x, w), y: at(p.y, h) }));
+    return { id: cleanId(m.id), fog: !!m.fog, genre: m.genre === 'detective' ? 'detective' : 'fantasy', w, h,
+      tiles: str(m.tiles).replace(/[^gfmwspnrbcktl]/g, 'g'), places: places.length ? places : [{ kind: 'village', name: 'Partenza', x: 1, y: 1 }] };
+  }
 };
 function clean(data) {
   if (!Array.isArray(data?.chars)) throw new Error('salvataggio non valido');
@@ -81,7 +89,7 @@ function clean(data) {
   return {
     chars: list(data.chars).map(cleanChar),
     log: list(data.log).slice(0, 50).map(cleanRoll),
-    journal: { notes: notes.map(cleaners.notes), clues: list(j.clues).map(cleaners.clues) },
+    journal: { notes: notes.map(cleaners.notes), clues: list(j.clues).map(cleaners.clues), maps: list(j.maps).slice(0, 1).map(cleaners.maps) },
     active: data.active ? cleanId(data.active) : null
   };
 }
@@ -207,14 +215,14 @@ function roomView() {
 // gm.js si carica dopo: al primo disegno lo schermo del narratore non esiste ancora
 const gmOpenReset = () => { try { gmOpen = false; } catch { /* non ancora caricato */ } };
 function render() {
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+  document.querySelectorAll('nav button[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
   const guest = Net.role === 'guest';
   $('nav [data-view=gm]').hidden = guest;
   if (guest && view === 'gm') view = 'table';
   if (view !== 'gm') gmOpenReset();
   const shown = draft || activeChar();
   document.body.dataset.genre = shown?.genre || 'fantasy';
-  main.innerHTML = draft ? editorView() : view === 'party' ? partyView() : view === 'table' ? tableView() : view === 'room' ? roomView() : view === 'gm' ? gmView() : journalView();
+  main.innerHTML = draft ? editorView() : view === 'party' ? partyView() : view === 'table' ? tableView() : view === 'room' ? roomView() : view === 'gm' ? gmView() : view === 'map' ? mapView() : journalView();
 }
 
 function partyView() {
@@ -411,7 +419,7 @@ const actions = {
     draft.hpMax = Math.max(1, Number(draft.hpMax) || 1);
     const i = state.chars.findIndex(c => c.id === draft.id);
     if (i < 0) { draft.hp = draft.hpMax; state.chars.push(draft); }
-    else { draft.hp = Math.min(draft.hp, draft.hpMax); state.chars[i] = draft; }
+    else { draft.hp = Math.min(draft.hp, draft.hpMax); const { pos, seen } = state.chars[i]; state.chars[i] = { ...draft, ...(pos && { pos }), ...(seen && { seen }) }; }
     state.active = draft.id; draft = null;
   },
   rollstats: () => draft.stats.forEach(s => {
@@ -470,7 +478,7 @@ const actions = {
 const rollActions = ['check', 'skill', 'damage', 'quick', 'free'];
 
 document.addEventListener('click', e => {
-  const nav = e.target.closest('nav button');
+  const nav = e.target.closest('nav button[data-view]');
   if (nav) { view = nav.dataset.view; draft = null; return render(); }
   const el = e.target.closest('[data-act]');
   if (!el) return;
@@ -505,4 +513,14 @@ document.addEventListener('change', async e => {
   }
 });
 
+// Il salvataggio si legge qui, quando tutte le funzioni di pulizia esistono già.
+const stored = localStorage.getItem(KEY);
+if (stored) {
+  try { state = clean(JSON.parse(stored)); }
+  catch (e) {
+    console.error('Salvataggio illeggibile', e);
+    localStorage.setItem(KEY + '-recupero', stored); // non va perso al prossimo salvataggio
+  }
+  shadow = Sync.snapshot(state);
+}
 render();
