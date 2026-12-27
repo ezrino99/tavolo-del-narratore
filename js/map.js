@@ -98,7 +98,7 @@ addEventListener('keydown', e => {
 addEventListener('click', e => {
   const pad = e.target.closest('[data-move]');
   if (pad) return nudge(...pad.dataset.move.split(',').map(Number));
-  if (e.target.id !== 'map') return;
+  if (e.target.id !== 'map' || (typeof painting !== 'undefined' && painting)) return;
   const m = currentMap(), r = e.target.getBoundingClientRect();
   walk({ x: Math.floor((e.clientX - r.left) / r.width * m.w), y: Math.floor((e.clientY - r.top) / r.height * m.h) });
 });
@@ -172,7 +172,7 @@ function drawMap(time) {
   else { g.fillStyle = '#d9483b'; g.fillRect(m.places[0].x * T + 2, m.places[0].y * T + 11, 12, 4); }
 
   let fog = null;
-  if (m.fog) {
+  if (m.fog && !(typeof painting !== 'undefined' && painting)) {
     fog = new Uint8Array(m.w * m.h);
     for (const c of state.chars) {
       const b = bits(m, c), p = posOf(m, c);
@@ -207,6 +207,8 @@ function drawMap(time) {
   });
 
   for (const n of ents('npc')) if (n.pos?.map === m.id && (!fog || Net.role === 'host' || fog[n.pos.y * m.w + n.pos.x])) g.drawImage(face(n.look || {}), n.pos.x * T, n.pos.y * T - 2);
+
+  if (typeof drawExtras === 'function') drawExtras(g, m);
 
   const c = hero(), where = document.getElementById('where');
   if (c && where) {

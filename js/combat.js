@@ -13,19 +13,22 @@ const foeFrom = ([name, hp, ac, atk, dmg, xp, sprite], n = '') => ({ id: uid(), 
 function startCombat(foes) {
   const heroes = state.chars.filter(c => c.hp > 0);
   if (!heroes.length || !foes.length) return false;
+  const allies = ents('npc').filter(n => n.ally).map(n => ({ id: n.id, name: n.name, hp: n.hpMax || 14, hpMax: n.hpMax || 14, atk: 4, dmg: '1d6+2', look: n.look }));
   const order = [
+    ...allies.map(a => ({ t: 'ally', id: a.id, init: Dice.roll1(20) })),
     ...heroes.map(c => ({ t: 'pc', id: c.id, init: Dice.roll1(20) + statMod(c, 1) })),
     ...foes.map(f => ({ t: 'foe', id: f.id, init: Dice.roll1(20) + Math.floor(f.atk / 2) }))
   ].sort((a, b) => b.init - a.init);
-  put({ id: 'combat', kind: 'combat', n: Date.now(), foes, order, turn: 0, round: 1, guard: {}, fled: [], over: '', paid: false, fx: { n: 0, type: '' }, lines: [`Iniziativa: ${order.map(o => `${nameOf(o, foes)} ${o.init}`).join(', ')}`] });
+  put({ id: 'combat', kind: 'combat', n: Date.now(), foes, allies, skip: {}, order, turn: 0, round: 1, guard: {}, fled: [], over: '', paid: false, fx: { n: 0, type: '' }, lines: [`Iniziativa: ${order.map(o => `${nameOf(o, foes)} ${o.init}`).join(', ')}`] });
   chronicle(`Scontro con ${foes.map(f => f.name).join(', ')}`);
   return true;
 }
-const nameOf = (o, foes) => (o.t === 'pc' ? state.chars.find(c => c.id === o.id)?.name || 'Eroe' : foes.find(f => f.id === o.id)?.name || '?');
+const nameOf = (o, foes) => (o.t === 'pc' ? state.chars.find(c => c.id === o.id)?.name || 'Eroe' : foes.find(f => f.id === o.id)?.name || ent(o.id)?.name || '?');
 const say = (cb, text) => { cb.lines.unshift(text); cb.lines.length = Math.min(cb.lines.length, 30); };
 const fxOn = (cb, type, target) => { cb.fx = { n: Date.now() + Math.random(), type, target }; };
 
 function canAct(cb, o) {
+  if (o.t === 'ally') return cb.allies?.find(a => a.id === o.id)?.hp > 0;
   if (o.t === 'foe') return cb.foes.find(f => f.id === o.id)?.hp > 0;
   const c = state.chars.find(x => x.id === o.id);
   return !!c && c.hp > 0 && !cb.fled.includes(o.id);
@@ -37,7 +40,8 @@ function endTurn(cb) {
   do {
     cb.turn = (cb.turn + 1) % cb.order.length;
     if (cb.turn === 0) cb.round++;
-  } while (!canAct(cb, cb.order[cb.turn]));
+    // chi ha aiutato in un'azione combinata salta il turno
+  } while (!canAct(cb, cb.order[cb.turn]) || (cb.skip?.[cb.order[cb.turn].id] && delete cb.skip[cb.order[cb.turn].id]));
   delete cb.guard[cb.order[cb.turn].id];
   cb.n = Date.now();
 }
@@ -67,7 +71,17 @@ function turnHero() {
 function foeAct() {
   const cb = ent('combat'), o = cb.order[cb.turn], f = cb.foes.find(x => x.id === o.id);
   const targets = state.chars.filter(c => canAct(cb, { t: 'pc', id: c.id }) && cb.order.some(x => x.id === c.id));
-  if (f && f.hp > 0 && targets.length) {
+  const friends = (cb.allies || []).filter(a => a.hp > 0);
+  const onAlly = friends.length && rand(targets.length + friends.length) >= targets.length;
+  if (f && f.hp > 0 && onAlly) {
+    const a = pick(friends), r = Dice.roll(`1d20${sign(f.atk)}`);
+    if (r.total >= 12) {
+      const dmg = Dice.roll(f.dmg).total;
+      a.hp = Math.max(0, a.hp - dmg);
+      say(cb, `${f.name} colpisce ${a.name}: ${dmg} danni.${a.hp ? '' : ` ${a.name} è a terra!`}`);
+      fxOn(cb, 'slash', a.id);
+    } else say(cb, `${f.name} manca ${a.name}.`);
+  } else if (f && f.hp > 0 && targets.length) {
     const c = pick(targets), ac = defense(c) + (cb.guard[c.id] ? 4 : 0);
     const r = Dice.roll(`1d20${sign(f.atk)}`);
     if (r.crit === 'success' || (r.crit !== 'fail' && r.total >= ac)) {
@@ -104,7 +118,7 @@ function payout(cb) {
 function combatView() {
   const cb = ent('combat');
   const c0 = hero();
-  const list = FOES[urbanGame(c0) ? 'detective' : 'fantasy'];
+  const list = foeList(c0);
   const starter = isNarrator() ? `<div class="panel"><h2>Nuovo scontro</h2><p class="muted">Aggiungi i nemici e inizia.</p>
     <div class="row">${list.map((f, i) => `<button data-act="queuefoe" data-i="${i}">+ ${esc(f[0])}</button>`).join('')}</div>
     <p>${queue.map(i => `<span class="chip">${esc(list[i]?.[0])}</span>`).join('') || '<span class="muted">Nessun nemico scelto.</span>'}</p>
@@ -115,6 +129,7 @@ function combatView() {
     ${sprite ? `<img class="face" width="64" height="64" alt="" src="${spriteCanvas(SPRITES[sprite][0], 5).toDataURL()}">` : portrait(look)}
     <b>${esc(name)}</b><div class="hp"><i style="width:${Math.max(0, Math.min(100, hp / max * 100))}%"></i></div><span>${Number(hp)}/${Number(max)} ${extra}</span></div>`;
   const heroes = cb.order.filter(o => o.t === 'pc').map(o => { const c = state.chars.find(x => x.id === o.id); return c ? card(c.id, c.name, lookOf(c), c.hp, c.hpMax, cb.guard[c.id] ? '🛡' : cb.fled.includes(c.id) ? 'fuggito' : '') : ''; }).join('');
+  const friends = (cb.allies || []).map(a => card(a.id, a.name, a.look, a.hp, a.hpMax, 'alleato')).join('');
   const foes = cb.foes.map(f => card(f.id, f.name, f.look, f.hp, f.hpMax, f.phase === 2 ? 'furioso' : '', f.sprite)).join('');
   let panel = '';
   const [, c] = turnHero();
@@ -129,20 +144,23 @@ function combatView() {
       <div class="row">${(weaponsOf(c).length ? weaponsOf(c) : [{ name: 'Pugni', damage: '1d4' }]).map((w, i) => `<button data-act="attack" data-i="${i}">⚔ ${esc(w.name)} ${esc(w.damage)}</button>`).join('')}</div>
       <div class="row">${SPELLS[urbanGame(c) ? 'detective' : 'fantasy'].map((s, i) => `<button data-act="cast" data-i="${i}" ${free > 0 ? '' : 'disabled'}>✦ ${esc(s[0])}${s[1] === 'area' ? ' (area)' : ''}</button>`).join('')}<span class="muted">${Math.max(0, free)} slot</span></div>
       <div class="row">${c.items.filter(i => i.type === 'potion').map(i => `<button data-act="potion" data-id="${esc(i.id)}">${esc(i.name)} ×${Number(i.qty)}</button>`).join('')}
-      <button data-act="guard">🛡 Difendi</button><button data-act="flee">Fuggi</button></div>`;
+      <button data-act="guard">🛡 Difendi</button><button data-act="combo" ${cb.combo ? 'disabled' : ''}>🤝 Azione combinata col compagno</button><button data-act="flee">Fuggi</button></div>`;
   } else panel = `<p class="muted">Turno di ${esc(nameOf(cur, cb.foes))}…</p>`;
   return `<div class="panel battle"><h2>${cb.foes.some(f => f.boss) ? 'Scontro col boss' : 'Combattimento'} · round ${Number(cb.round)}</h2>
-    <div class="arena"><div>${heroes}</div><strong>VS</strong><div>${foes}</div></div></div>
+    <div class="arena"><div>${heroes}${friends}</div><strong>VS</strong><div>${foes}</div></div></div>
     <div class="table"><div class="panel"><h2>Azioni</h2>${panel}</div><div class="panel"><h2>Cronaca dello scontro</h2><div class="log">${cb.lines.map(l => `<div class="entry">${esc(l)}</div>`).join('')}</div></div></div>`;
 }
 VIEWS.fight = combatView;
 
 let queue = [];
+// nemici di base più quelli creati dal narratore
+const foeList = c => [...FOES[urbanGame(c) ? 'detective' : 'fantasy'],
+  ...(isNarrator() ? secrets().monsters || [] : []).map(m => [(m.boss ? 'BOSS ' : '') + m.name, m.hp, m.ac, m.atk, m.dmg, m.xp, ''])];
 Object.assign(actions, {
   queuefoe: el => { if (queue.length < 6) queue.push(Number(el.dataset.i)); },
   clearfoes: () => { queue = []; },
   fight: () => {
-    const list = FOES[urbanGame() ? 'detective' : 'fantasy'];
+    const list = foeList();
     const foes = queue.map((i, n) => foeFrom(list[i], queue.indexOf(i) !== n ? ` ${n + 1}` : ''));
     if (!startCombat(foes)) return alert('Servono almeno un nemico e un personaggio in piedi.'), false;
     queue = [];

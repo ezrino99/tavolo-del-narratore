@@ -283,7 +283,7 @@ function director() {
     <div class="panel"><h2>Atmosfera</h2><div class="row">${TIMES.map(t => `<button class="${k.time === t ? 'on' : ''}" data-act="time" data-v="${t}">${t}</button>`).join('')}</div>
       <div class="row">${WEATHER.map(t => `<button class="${k.weather === t ? 'on' : ''}" data-act="weather" data-v="${t}">${t}</button>`).join('')}</div>
       <button data-act="encounters" class="${x.encounters ? 'on' : ''}">Incontri casuali: ${x.encounters ? 'sì' : 'no'}</button></div>
-    <div class="panel"><h2>Scena per tutti</h2><label>Titolo<input id="sTitle"></label><label>Racconto<textarea id="sText"></textarea></label><button data-act="scene">Mostra a tutti</button></div>
+    <div class="panel"><h2>Scena per tutti</h2><label>Titolo<input id="sTitle"></label><label>Racconto<textarea id="sText"></textarea></label><label class="check"><input type="checkbox" id="sChapter"> Introduzione di capitolo (testo che si scrive da solo)</label><button data-act="scene">Mostra a tutti</button></div>
     <div class="panel"><h2>Votazione</h2><label>Domanda<input id="vQ"></label><label>Scelte, separate da virgola<input id="vO"></label><button data-act="newvote">Apri il voto</button></div>
     <div class="panel"><h2>Nuova missione</h2><label>Titolo<input id="qT"></label><label>Obiettivi, separati da virgola<input id="qG"></label>
       <div class="row"><label>Esperienza<input id="qX" type="number" value="100"></label><label>Monete<input id="qC" type="number" value="30"></label></div><button data-act="quest">Assegna</button></div>
@@ -320,7 +320,7 @@ Object.assign(actions, {
   time: el => put({ ...clock(), time: el.dataset.v }),
   weather: el => put({ ...clock(), weather: el.dataset.v }),
   encounters: () => { secrets().encounters = !secrets().encounters; saveGm(); },
-  scene: () => { if (!val('sTitle')) return false; showScene(val('sTitle'), val('sText')); chronicle(val('sTitle')); },
+  scene: () => { if (!val('sTitle')) return false; showScene(val('sTitle'), val('sText'), $('#sChapter').checked ? 'chapter' : ''); chronicle(val('sTitle')); },
   newvote: () => { const opts = csv(val('vO')); if (!val('vQ') || opts.length < 2) return alert('Servono una domanda e almeno due scelte.'), false; put({ id: 'vote', kind: 'vote', q: val('vQ'), opts, n: Date.now() }); },
   vote: el => { const c = hero(), v = ent('vote'); c.vote = { n: v.n, i: Number(el.dataset.i) }; },
   endvote: () => {

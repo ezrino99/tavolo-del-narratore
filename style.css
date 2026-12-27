@@ -177,3 +177,21 @@ body[data-weather="tempesta"] .map-frame::after { animation:pour .18s linear inf
 @keyframes bolt { 92% { background-color:#ffffff88; } 93% { background-color:#0000; } }
 @media (max-width:800px) { .arena { grid-template-columns:1fr; text-align:center; } .fighter { width:104px; } }
 nav { gap:5px; } nav button { padding:3px 9px; font-size:18px; min-height:0; }
+
+/* ---------- gruppo, enigmi, editor, introduzioni ---------- */
+.chatlog { max-height:240px; }
+.emo { image-rendering:pixelated; width:24px; height:auto; vertical-align:middle; }
+.big-emo { width:44px; }
+.toast { position:fixed; right:16px; bottom:16px; z-index:29; max-width:min(360px, 90vw); background:var(--deep); border:3px solid var(--accent); box-shadow:6px 6px 0 #0009; padding:10px 14px; animation:drop .25s; pointer-events:none; }
+.camp { display:grid; grid-template-columns:repeat(8, 1fr); background:#3d5a34; border:6px solid #5b3a1e; }
+.camp.office { background:#6b5137; }
+.cell { aspect-ratio:1; min-height:0; padding:2px; border:1px solid #00000033; background:transparent; box-shadow:none; }
+.cell img { width:100%; image-rendering:pixelated; }
+.code-text { font-size:28px; letter-spacing:2px; word-break:break-word; }
+.letter { background:#efe2c2; color:#2b1d10; } .letter h2 { color:#7a3b12; } .letter .muted { color:#6b5a44; } .letter .success { color:#2f6b2a; }
+.dials { display:flex; gap:10px; justify-content:center; margin:10px 0; }
+.dials button { width:64px; height:64px; font-size:30px; }
+.puzzle.cassaforte .dials button { border-radius:50%; }
+.puzzle.solved { box-shadow:0 0 30px #8fe89a88; }
+.swatch { display:inline-block; width:14px; height:14px; border:1px solid #000; vertical-align:middle; }
+#scene.chapter { background:#000; } #scene.chapter h2 { font-size:28px; animation:fade 1.5s; } #scene.chapter p { min-height:6em; }
