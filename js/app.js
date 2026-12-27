@@ -225,7 +225,7 @@ function roomView() {
   if (Net.role) return `<div class="panel"><h2>${Net.role === 'host' ? 'Sei il narratore' : 'Sei in stanza'}</h2>${msg}
     <p>Codice stanza</p><p class="code">${esc(Net.code)}</p>
     <p>${devices()} (massimo 4).</p>
-    ${Net.role === 'host' ? '<p class="muted">Tieni aperta questa pagina: se la chiudi la stanza si chiude.</p>' : ''}
+    ${Net.role === 'host' ? '<p class="muted">Tieni aperta questa pagina e lo schermo acceso: se la chiudi la stanza si chiude.</p>' : ''}
     <button data-act="leave">${Net.role === 'host' ? 'Chiudi la stanza' : 'Esci dalla stanza'}</button></div>`;
   const last = localStorage.getItem(KEY + '-code') || '';
   const invite = new URLSearchParams(location.search).get('stanza') || '';

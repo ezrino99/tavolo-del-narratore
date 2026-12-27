@@ -66,22 +66,27 @@
     'network': 'Collegamento al servizio di incontro non riuscito.'
   }[e.type] || 'Errore di rete: ' + e.type);
 
+  // Prima si prova il collegamento diretto (PeerJS); se le reti non lo
+  // permettono, si passa dalla strada di riserva cifrata (relay.js).
+  const DIRECT_WAIT = 7000;
+
   const Net = {
-    role: null, code: '', status: '', peer: null, conns: [],
+    role: null, code: '', status: '', peer: null, conns: [], relay: null, session: 0,
 
     async open(role, code, handlers) {
       this.close();
+      const session = this.session;
+      const alive = () => this.session === session;
       this.status = 'Collegamento…'; handlers.status();
-      await loadLib();
       this.role = role; this.code = code;
-      const peer = this.peer = role === 'host' ? new root.Peer(PREFIX + code) : new root.Peer();
       const fail = msg => { this.close(); this.status = msg; handlers.status(); };
 
       const attach = conn => {
         conn.on('open', () => {
+          if (!alive()) return conn.close();
           if (role === 'host' && this.conns.length >= 3) { conn.send({ t: 'full' }); return setTimeout(() => conn.close(), 500); }
           this.conns.push(conn);
-          if (role === 'guest') this.status = 'Collegato al narratore';
+          if (role === 'guest') this.status = conn.relay ? 'Collegato al narratore (tramite ponte)' : 'Collegato al narratore';
           handlers.connected(conn);
           handlers.status();
         });
@@ -90,19 +95,70 @@
           handlers.data(msg, conn);
         });
         conn.on('close', () => {
-          if (this.peer !== peer) return;
+          if (!alive() || !this.conns.includes(conn)) return;
           this.conns = this.conns.filter(c => c !== conn);
           if (role === 'guest') fail('Collegamento con il narratore perso. Rientra con lo stesso codice.');
           else handlers.status();
         });
       };
 
-      peer.on('open', () => {
-        if (role === 'host') { this.status = 'Stanza aperta'; handlers.status(); }
-        else attach(peer.connect(PREFIX + code, { reliable: true }));
-      });
-      if (role === 'host') peer.on('connection', attach);
-      peer.on('error', e => { if (this.peer === peer) fail(explain(e)); });
+      if (role === 'host') return this.openHost(code, attach, handlers, alive, fail);
+      return this.openGuest(code, attach, handlers, alive, fail);
+    },
+
+    async openHost(code, attach, handlers, alive, fail) {
+      let direct = false, relayed = false, done = 0, fatal = '';
+      const ready = () => { if (alive() && (direct || relayed)) { this.status = 'Stanza aperta'; handlers.status(); } };
+      // la stanza fallisce solo se non funziona nessuna delle due strade
+      const settle = () => { if (alive() && ++done === 2 && !direct && !relayed) fail(fatal || 'Collegamento non riuscito. Controlla la connessione.'); };
+
+      root.Relay.host(code, attach).then(r => {
+        if (!alive()) return r.close();
+        this.relay = r; relayed = true; ready(); settle();
+      }).catch(settle);
+
+      try {
+        await loadLib();
+        if (!alive()) return;
+        const peer = this.peer = new root.Peer(PREFIX + code);
+        let counted = false;
+        const count = () => { if (!counted) { counted = true; settle(); } };
+        peer.on('open', () => { direct = true; ready(); count(); });
+        peer.on('connection', attach);
+        peer.on('error', e => {
+          if (!alive()) return;
+          if (e.type === 'unavailable-id') return fail(explain(e));
+          if (!direct) { fatal = explain(e); count(); }
+        });
+      } catch (e) { fatal = e.message; settle(); }
+    },
+
+    async openGuest(code, attach, handlers, alive, fail) {
+      let fell = false;
+      const fallback = async () => {
+        if (fell || !alive() || this.conns.length) return;
+        fell = true;
+        const p = this.peer; this.peer = null; p?.destroy();
+        try {
+          const r = await root.Relay.guest(code, attach, alive);
+          if (!alive()) return r?.close();
+          if (!r) return fail('Stanza non trovata: controlla il codice e che il narratore tenga aperta la pagina.');
+          this.relay = r;
+        } catch (e) { if (alive()) fail('Collegamento non riuscito. Controlla la connessione.'); }
+      };
+      try {
+        await loadLib();
+        if (!alive()) return;
+        const peer = this.peer = new root.Peer();
+        const wait = setTimeout(fallback, DIRECT_WAIT);
+        peer.on('open', () => {
+          if (this.peer !== peer) return;
+          const conn = peer.connect(PREFIX + code, { reliable: true });
+          attach(conn);
+          conn.on('iceStateChanged', s => { if (s === 'failed') { clearTimeout(wait); fallback(); } });
+        });
+        peer.on('error', () => { if (this.peer === peer) { clearTimeout(wait); fallback(); } });
+      } catch { fallback(); }
     },
 
     send(msg, except) {
@@ -110,9 +166,11 @@
     },
 
     close() {
-      const p = this.peer;
-      this.peer = null; this.conns = []; this.role = null; this.code = ''; this.status = '';
+      this.session++;
+      const p = this.peer, r = this.relay;
+      this.peer = null; this.relay = null; this.conns = []; this.role = null; this.code = ''; this.status = '';
       p?.destroy();
+      r?.close();
     }
   };
 
